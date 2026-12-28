@@ -18,6 +18,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.setPadding
 import androidx.media3.common.MediaItem
+import androidx.media3.common.C
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
@@ -31,6 +33,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@OptIn(UnstableApi::class)
 class MainActivity : AppCompatActivity() {
     private data class SelectedMedia(val uri: Uri, val isImage: Boolean)
     private val media = mutableListOf<SelectedMedia>()
