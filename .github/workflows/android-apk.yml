@@ -1,4 +1,53 @@
-{"ok":true,"repository":"bentleyplayz59-creator/failed-compilations","branch":"main","file_path":".github/workflows/android-apk.yml","sha":"d23ae72a6ebcbe8530705ef0229611d0a02bc707","size_bytes":2642,"encoding":"utf-8","text":"name: Build Android APK\n\non:\n  push:\n    branches: [main]\n    paths:\n      - 'app/**'\n      - '*.gradle'\n      - 'gradle.properties'\n      - '.github/workflows/android-apk.yml'\n  workflow_dispatch:\n\npermissions:\n  contents: read\n  actions: write\n\nconcurrency:\n  group: compilations-android-apk-${{ github.ref }}\n  cancel-in-progress: true\n\njobs:\n  build:\n    name: Build debug APK\n    runs-on: ubuntu-latest\n    timeout-minutes: 30\n    steps:\n      - name: Check out source\n        uses: actions/checkout@v4\n\n      - name: Set up JDK 17\n        uses: actions/setup-java@v5\n        with:\n          distribution: temurin\n          java-version: '17'\n\n      - name: Set up Android SDK\n        uses: android-actions/setup-android@v3\n        with:\n          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'\n          accept-android-sdk-licenses: true\n\n      - name: Verify Android SDK\n        run: |\n          echo \"ANDROID_HOME=$ANDROID_HOME\"\n          echo \"ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT\"\n          sdkmanager --list_installed\n          test -d \"$ANDROID_HOME/platforms/android-35\"\n          test -d \"$ANDROID_HOME/build-tools/35.0.0\"\n\n      - name: Prepare reusable signing keystore
+{"ok":true,"repository":"bentleyplayz59-creator/failed-compilations","branch":"main","file_path":".github/workflows/android-apk.yml","sha":"d23ae72a6ebcbe8530705ef0229611d0a02bc707","size_bytes":2642,"encoding":"utf-8","text":"name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - '*.gradle'
+      - 'gradle.properties'
+      - '.github/workflows/android-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: compilations-android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          accept-android-sdk-licenses: true
+
+      - name: Verify Android SDK
+        run: |
+          echo \"ANDROID_HOME=$ANDROID_HOME\"
+          echo \"ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT\"
+          sdkmanager --list_installed
+          test -d \"$ANDROID_HOME/platforms/android-35\"
+          test -d \"$ANDROID_HOME/build-tools/35.0.0\"
+
+      - name: Prepare reusable signing keystore
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -15,4 +64,48 @@
             echo "ANDROID_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD"
           } >> "$GITHUB_ENV"
 
-      - name: Set up Gradle\n        uses: gradle/actions/setup-gradle@v4\n        with:\n          gradle-version: '8.9'\n\n      - name: Verify build environment\n        run: |\n          java -version\n          gradle --version\n          test -d \"$ANDROID_HOME/platforms/android-35\"\n\n      - name: Build debug APK\n        run: |\n          set -o pipefail\n          gradle :app:assembleDebug --no-daemon --stacktrace --info --console=plain 2>&1 | tee build.log\n\n      - name: Print focused build diagnostics\n        if: failure()\n        run: |\n          echo \"===== BUILD ERROR SUMMARY =====\"\n          if [ -f build.log ]; then\n            grep -n -E 'error:|What went wrong:|Execution failed for task|Could not resolve|Could not find|requires libraries and applications to depend on it to compile against|Compilation error|FAILURE:' build.log | tail -n 160 || true\n            tail -n 300 build.log\n          else\n            echo \"build.log was not created\"\n          fi\n\n      - name: Upload APK\n        if: success()\n        uses: actions/upload-artifact@v4\n        with:\n          name: failed-compilations-android-apk\n          path: app/build/outputs/apk/debug/app-debug.apk\n          if-no-files-found: error\n          retention-days: 30\n\n      - name: Upload build log\n        if: always()\n        uses: actions/upload-artifact@v4\n        with:\n          name: failed-compilations-build-log\n          path: build.log\n          if-no-files-found: warn\n          retention-days: 7\n","file_url":"https://github.com/bentleyplayz59-creator/failed-compilations/blob/main/.github/workflows/android-apk.yml","download_url":"https://raw.githubusercontent.com/bentleyplayz59-creator/failed-compilations/main/.github/workflows/android-apk.yml"}
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Verify build environment
+        run: |
+          java -version
+          gradle --version
+          test -d \"$ANDROID_HOME/platforms/android-35\"
+
+      - name: Build debug APK
+        run: |
+          set -o pipefail
+          gradle :app:assembleDebug --no-daemon --stacktrace --info --console=plain 2>&1 | tee build.log
+
+      - name: Print focused build diagnostics
+        if: failure()
+        run: |
+          echo \"===== BUILD ERROR SUMMARY =====\"
+          if [ -f build.log ]; then
+            grep -n -E 'error:|What went wrong:|Execution failed for task|Could not resolve|Could not find|requires libraries and applications to depend on it to compile against|Compilation error|FAILURE:' build.log | tail -n 160 || true
+            tail -n 300 build.log
+          else
+            echo \"build.log was not created\"
+          fi
+
+      - name: Upload APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failed-compilations-android-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failed-compilations-build-log
+          path: build.log
+          if-no-files-found: warn
+          retention-days: 7
+","file_url":"https://github.com/bentleyplayz59-creator/failed-compilations/blob/main/.github/workflows/android-apk.yml","download_url":"https://raw.githubusercontent.com/bentleyplayz59-creator/failed-compilations/main/.github/workflows/android-apk.yml"}
