@@ -36,7 +36,7 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
           accept-android-sdk-licenses: true
 
       - name: Verify Android SDK
@@ -44,17 +44,23 @@ jobs:
           echo "ANDROID_HOME=$ANDROID_HOME"
           echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
           sdkmanager --list_installed
-          ls -la "$ANDROID_HOME/platforms/android-34"
+          test -d "$ANDROID_HOME/platforms/android-35"
+          test -d "$ANDROID_HOME/build-tools/35.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
+      - name: Verify build environment
+        run: |
+          java -version
+          gradle --version
+          test -d "$ANDROID_HOME/platforms/android-35"
+
       - name: Build debug APK
         run: |
           set -o pipefail
-          gradle --version
           gradle :app:assembleDebug --no-daemon --stacktrace --info --console=plain 2>&1 | tee build.log
 
       - name: Print focused build diagnostics
@@ -62,8 +68,8 @@ jobs:
         run: |
           echo "===== BUILD ERROR SUMMARY ====="
           if [ -f build.log ]; then
-            grep -n -E 'error:|What went wrong:|Execution failed for task|Could not resolve|Could not find|Compilation error|FAILURE:' build.log | tail -n 120 || true
-            tail -n 250 build.log
+            grep -n -E 'error:|What went wrong:|Execution failed for task|Could not resolve|Could not find|requires libraries and applications to depend on it to compile against|Compilation error|FAILURE:' build.log | tail -n 160 || true
+            tail -n 300 build.log
           else
             echo "build.log was not created"
           fi
