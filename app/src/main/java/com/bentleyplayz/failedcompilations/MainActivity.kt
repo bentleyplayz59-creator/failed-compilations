@@ -271,7 +271,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun startTransformer(items: List<EditedMediaItem>, output: File) {
         val sequence = EditedMediaItemSequence.Builder(items).build()
-        val composition = Composition.Builder(sequence).build()
+        val composition = Composition.Builder(sequence)
+            // Images have no audio track. Force a silent audio track so a later
+            // video with audio can follow an image in the same sequence.
+            .experimentalSetForceAudioTrack(true)
+            .build()
         val listener = object : Transformer.Listener {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                 progressHandler.removeCallbacks(progressTask)
