@@ -1,0 +1,64 @@
+name: Generate Bentley Playz V3 Sigma Extended MP3
+
+on:
+  workflow_dispatch:
+    inputs:
+      voice_style:
+        description: Vocal treatment preset
+        required: true
+        type: choice
+        options:
+          - cinematic-choir
+        default: cinematic-choir
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sigma-audio-generation
+  cancel-in-progress: false
+
+jobs:
+  generate-audio:
+    name: Compose and render 3:16 MP3
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install audio synthesis tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg fluidsynth fluid-soundfont-gm espeak-ng
+          fluidsynth --version
+          ffmpeg -version | head -n 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+
+      - name: Install Python audio libraries
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install edge-tts pyttsx3 midiutil pyfluidsynth pydub librosa==0.10.2.post1 numpy
+
+      - name: Generate cinematic vocal and orchestral score
+        run: python scripts/generate_sigma_audio.py
+
+      - name: Verify exact track duration and MP3 encoding
+        run: |
+          test -s dist/bentley_playz_v3_sigma_extended.mp3
+          DURATION="$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 dist/bentley_playz_v3_sigma_extended.mp3)"
+          python -c "import sys; d=float(sys.argv[1]); assert abs(d-196.0) <= 0.03, f'Expected 196 seconds, got {d}'" "$DURATION"
+          ffprobe -v error -show_entries stream=codec_name,sample_rate,channels -of default=noprint_wrappers=1 dist/bentley_playz_v3_sigma_extended.mp3
+
+      - name: Upload MP3 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bentley-playz-v3-sigma-extended-mp3
+          path: dist/bentley_playz_v3_sigma_extended.mp3
+          if-no-files-found: error
+          retention-days: 30
