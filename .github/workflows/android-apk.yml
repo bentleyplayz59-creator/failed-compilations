@@ -14,11 +14,15 @@ permissions:
   contents: read
   actions: write
 
+concurrency:
+  group: compilations-android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Build debug APK
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -41,6 +45,13 @@ jobs:
         run: |
           set -o pipefail
           gradle :app:assembleDebug --stacktrace --console=plain 2>&1 | tee build.log
+
+      - name: Print diagnostic build log
+        if: failure()
+        shell: bash
+        run: |
+          echo "===== GRADLE BUILD LOG (last 250 lines) ====="
+          if [ -f build.log ]; then tail -n 250 build.log; else echo "build.log was not created"; fi
 
       - name: Upload APK
         if: success()
