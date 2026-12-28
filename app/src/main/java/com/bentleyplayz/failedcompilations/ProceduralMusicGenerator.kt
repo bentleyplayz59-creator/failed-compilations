@@ -6,7 +6,6 @@ import java.io.FileOutputStream
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
-import kotlin.math.pow
 import kotlin.random.Random
 
 /**
@@ -104,7 +103,7 @@ object ProceduralMusicGenerator {
         }
     }
 
-    private fun midiFrequency(note: Int): Double = 440.0 * 2.0.pow((note - 69) / 12.0)
+    private fun midiFrequency(note: Int): Double = 440.0 * Math.pow(2.0, (note - 69) / 12.0)
 
     private fun writeWavHeader(stream: java.io.OutputStream, frames: Int) {
         val dataBytes = frames * 4
@@ -133,5 +132,4 @@ object ProceduralMusicGenerator {
         writeInt(dataBytes)
     }
 
-    private fun Double.pow(power: Double): Double = kotlin.math.pow(this, power)
 }
