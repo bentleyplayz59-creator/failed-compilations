@@ -46,6 +46,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var status: TextView
     private lateinit var mediaList: TextView
     private lateinit var compileButton: Button
+    private lateinit var muteButton: Button
     private var transformer: Transformer? = null
     private val progressHolder = ProgressHolder()
     private val progressHandler = Handler(Looper.getMainLooper())
@@ -77,6 +78,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val mutePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+            startMuteExport(uri)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildScreen()
@@ -103,6 +111,10 @@ class MainActivity : AppCompatActivity() {
         val selectButton = Button(this).apply {
             text = "Add photos and videos"
             setOnClickListener { picker.launch(arrayOf("video/*", "image/*")) }
+        }
+        muteButton = Button(this).apply {
+            text = "Mute audio in a video"
+            setOnClickListener { mutePicker.launch(arrayOf("video/*")) }
         }
         mediaList = TextView(this).apply {
             textSize = 14f
@@ -149,6 +161,7 @@ class MainActivity : AppCompatActivity() {
             addView(header)
             addView(subtitle)
             addView(selectButton)
+            addView(muteButton)
             addView(mediaList)
             addView(upButton)
             addView(downButton)
@@ -187,6 +200,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         compileButton.isEnabled = false
+        muteButton.isEnabled = false
         status.text = "Preparing photos and videos…"
         val selectedMedia = media.toList()
         val output = File(cacheDir, "compilation.mp4")
@@ -211,14 +225,34 @@ class MainActivity : AppCompatActivity() {
                         .setFrameRate(30)
                         .build()
                 }
-                progressHandler.post { startTransformer(items, output) }
+                progressHandler.post { startTransformer(items, output, "Compilation_") }
             } catch (e: Exception) {
                 progressHandler.post {
                     status.text = "Could not prepare media: ${e.message ?: e.javaClass.simpleName}"
                     compileButton.isEnabled = true
+                    muteButton.isEnabled = true
                 }
             }
         }.start()
+    }
+
+    private fun startMuteExport(uri: Uri) {
+        compileButton.isEnabled = false
+        muteButton.isEnabled = false
+        status.text = "Preparing muted video…"
+        val output = File(cacheDir, "muted_video.mp4")
+        if (output.exists()) output.delete()
+        try {
+            val mutedItem = EditedMediaItem.Builder(MediaItem.fromUri(uri))
+                .setRemoveAudio(true)
+                .setFrameRate(30)
+                .build()
+            startTransformer(listOf(mutedItem), output, "Muted_")
+        } catch (e: Exception) {
+            status.text = "Could not prepare video: ${e.message ?: e.javaClass.simpleName}"
+            compileButton.isEnabled = true
+            muteButton.isEnabled = true
+        }
     }
 
     private fun prepareImageForExport(uri: Uri, index: Int): File {
@@ -269,7 +303,7 @@ class MainActivity : AppCompatActivity() {
         return output
     }
 
-    private fun startTransformer(items: List<EditedMediaItem>, output: File) {
+    private fun startTransformer(items: List<EditedMediaItem>, output: File, outputPrefix: String) {
         val sequence = EditedMediaItemSequence.Builder(items).build()
         val composition = Composition.Builder(sequence)
             // Images have no audio track. Force a silent audio track so a later
@@ -280,13 +314,14 @@ class MainActivity : AppCompatActivity() {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                 progressHandler.removeCallbacks(progressTask)
                 try {
-                    val name = saveToMovies(output)
+                    val name = saveToMovies(output, outputPrefix)
                     status.text = "Finished. Saved to Movies/Compilations/$name"
                     Toast.makeText(this@MainActivity, "Compilation saved.", Toast.LENGTH_LONG).show()
                 } catch (e: Exception) {
                     status.text = "Export finished, but saving failed: ${e.message}"
                 } finally {
                     compileButton.isEnabled = true
+                    muteButton.isEnabled = true
                     transformer = null
                 }
             }
@@ -301,6 +336,7 @@ class MainActivity : AppCompatActivity() {
                 status.text = "Export failed: $details"
                 Toast.makeText(this@MainActivity, "Export failed. Check the message on screen.", Toast.LENGTH_LONG).show()
                 compileButton.isEnabled = true
+                muteButton.isEnabled = true
                 transformer = null
             }
         }
@@ -311,13 +347,14 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Exception) {
             status.text = "Could not start export: ${e.message ?: e.javaClass.simpleName}"
             compileButton.isEnabled = true
+            muteButton.isEnabled = true
             transformer = null
         }
     }
 
-    private fun saveToMovies(file: File): String {
+    private fun saveToMovies(file: File, prefix: String): String {
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val name = "Compilation_${stamp}.mp4"
+        val name = "${prefix}${stamp}.mp4"
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, name)
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
