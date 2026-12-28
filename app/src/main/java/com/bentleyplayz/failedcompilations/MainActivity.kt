@@ -32,9 +32,10 @@ import java.util.Date
 import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
-    private val clips = mutableListOf<Uri>()
+    private data class SelectedMedia(val uri: Uri, val isImage: Boolean)
+    private val media = mutableListOf<SelectedMedia>()
     private lateinit var status: TextView
-    private lateinit var clipList: TextView
+    private lateinit var mediaList: TextView
     private lateinit var compileButton: Button
     private var transformer: Transformer? = null
     private val progressHolder = ProgressHolder()
@@ -42,10 +43,10 @@ class MainActivity : AppCompatActivity() {
     private val progressTask = object : Runnable {
         override fun run() {
             val activeTransformer = transformer ?: return
-            if (activeTransformer.getProgress(progressHolder) == Transformer.PROGRESS_STATE_AVAILABLE) {
-                status.text = "Exporting compilation… ${progressHolder.progress}% complete. Keep the app open."
+            status.text = if (activeTransformer.getProgress(progressHolder) == Transformer.PROGRESS_STATE_AVAILABLE) {
+                "Creating compilation… ${progressHolder.progress}% complete. Keep the app open."
             } else {
-                status.text = "Exporting compilation… preparing video data. Keep the app open."
+                "Creating compilation… preparing media. Keep the app open."
             }
             progressHandler.postDelayed(this, 500)
         }
@@ -55,10 +56,15 @@ class MainActivity : AppCompatActivity() {
         if (uris.isNotEmpty()) {
             uris.forEach { uri ->
                 try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
-                if (!clips.contains(uri)) clips.add(uri)
+                if (media.none { it.uri == uri }) {
+                    val mime = contentResolver.getType(uri).orEmpty()
+                    if (mime.startsWith("image/") || mime.startsWith("video/")) {
+                        media.add(SelectedMedia(uri, mime.startsWith("image/")))
+                    }
+                }
             }
             refreshList()
-            status.text = "${clips.size} videos selected."
+            status.text = "${media.size} media items selected. Images are shown for 3 seconds each."
         }
     }
 
@@ -74,38 +80,38 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(0xFF17151C.toInt())
         }
         val title = TextView(this).apply {
-            text = "Failed Compilations"
-            textSize = 27f
+            text = "Compilations"
+            textSize = 29f
             setTextColor(0xFFFFFFFF.toInt())
             setPadding(0, 8, 0, 6)
         }
         val subtitle = TextView(this).apply {
-            text = "Select videos, arrange the order, and export one MP4. Processing runs natively on your Android device."
+            text = "Combine videos and photos in one timeline, arrange the order, and export a single MP4. Everything is processed on this device."
             textSize = 14f
             setTextColor(0xFFCCC5D8.toInt())
             setPadding(0, 0, 0, 18)
         }
         val selectButton = Button(this).apply {
-            text = "Add videos"
-            setOnClickListener { picker.launch(arrayOf("video/*")) }
+            text = "Add photos and videos"
+            setOnClickListener { picker.launch(arrayOf("video/*", "image/*")) }
         }
-        clipList = TextView(this).apply {
+        mediaList = TextView(this).apply {
             textSize = 14f
             setTextColor(0xFFFFFFFF.toInt())
             setPadding(0, 14, 0, 14)
         }
         val upButton = Button(this).apply {
-            text = "Move last-added clip up"
-            setOnClickListener { moveLastClip(-1) }
+            text = "Move last-added item up"
+            setOnClickListener { moveLastItem(-1) }
         }
         val downButton = Button(this).apply {
-            text = "Move last-added clip down"
-            setOnClickListener { moveLastClip(1) }
+            text = "Move last-added item down"
+            setOnClickListener { moveLastItem(1) }
         }
         val removeButton = Button(this).apply {
-            text = "Remove last-added clip"
+            text = "Remove last-added item"
             setOnClickListener {
-                if (clips.isNotEmpty()) clips.removeAt(clips.lastIndex)
+                if (media.isNotEmpty()) media.removeAt(media.lastIndex)
                 refreshList()
             }
         }
@@ -114,7 +120,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { startCompilation() }
         }
         status = TextView(this).apply {
-            text = "No videos selected."
+            text = "No photos or videos selected."
             textSize = 14f
             setTextColor(0xFFE5DDF2.toInt())
             setPadding(0, 16, 0, 8)
@@ -124,7 +130,7 @@ class MainActivity : AppCompatActivity() {
             addView(title)
             addView(subtitle)
             addView(selectButton)
-            addView(clipList)
+            addView(mediaList)
             addView(upButton)
             addView(downButton)
             addView(removeButton)
@@ -138,31 +144,38 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshList() {
-        clipList.text = if (clips.isEmpty()) "Your selected videos will appear here." else
-            clips.mapIndexed { index, uri -> "${index + 1}. ${uri.lastPathSegment?.substringAfterLast('/') ?: "Video ${index + 1}"}" }.joinToString("\n")
+        mediaList.text = if (media.isEmpty()) "Your selected photos and videos will appear here." else
+            media.mapIndexed { index, item ->
+                val name = item.uri.lastPathSegment?.substringAfterLast('/') ?: "Media ${index + 1}"
+                "${index + 1}. ${if (item.isImage) "PHOTO" else "VIDEO"} — $name"
+            }.joinToString("\n")
     }
 
-    private fun moveLastClip(direction: Int) {
-        if (clips.size < 2) return
-        val from = clips.lastIndex
-        val to = (from + direction).coerceIn(0, clips.lastIndex)
+    private fun moveLastItem(direction: Int) {
+        if (media.size < 2) return
+        val from = media.lastIndex
+        val to = (from + direction).coerceIn(0, media.lastIndex)
         if (from != to) {
-            val item = clips.removeAt(from)
-            clips.add(to, item)
+            val item = media.removeAt(from)
+            media.add(to, item)
             refreshList()
         }
     }
 
     private fun startCompilation() {
-        if (clips.size < 2) {
-            Toast.makeText(this, "Select at least two videos.", Toast.LENGTH_SHORT).show()
+        if (media.size < 2) {
+            Toast.makeText(this, "Select at least two photos or videos.", Toast.LENGTH_SHORT).show()
             return
         }
         compileButton.isEnabled = false
-        status.text = "Preparing ${clips.size} videos…"
+        status.text = "Preparing ${media.size} media items…"
         val output = File(cacheDir, "compilation.mp4")
         if (output.exists()) output.delete()
-        val items = clips.map { uri -> EditedMediaItem.Builder(MediaItem.fromUri(uri)).build() }
+        val items = media.map { selected ->
+            val builder = EditedMediaItem.Builder(MediaItem.fromUri(selected.uri))
+            if (selected.isImage) builder.setImageDurationMs(3_000L)
+            builder.build()
+        }
         val sequence = EditedMediaItemSequence.Builder(items).build()
         val composition = Composition.Builder(sequence).build()
         val listener = object : Transformer.Listener {
@@ -170,7 +183,7 @@ class MainActivity : AppCompatActivity() {
                 progressHandler.removeCallbacks(progressTask)
                 try {
                     val name = saveToMovies(output)
-                    status.text = "Finished. Saved to Movies/Failed Compilations/$name"
+                    status.text = "Finished. Saved to Movies/Compilations/$name"
                     Toast.makeText(this@MainActivity, "Compilation saved.", Toast.LENGTH_LONG).show()
                 } catch (e: Exception) {
                     status.text = "Export finished, but saving failed: ${e.message}"
@@ -182,7 +195,7 @@ class MainActivity : AppCompatActivity() {
 
             override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
                 progressHandler.removeCallbacks(progressTask)
-                status.text = "Export failed: ${exportException.message ?: "Unsupported video format"}"
+                status.text = "Export failed: ${exportException.message ?: "Unsupported media format"}"
                 compileButton.isEnabled = true
                 transformer = null
             }
@@ -198,7 +211,7 @@ class MainActivity : AppCompatActivity() {
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, name)
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-            put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Failed Compilations")
+            put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Compilations")
             put(MediaStore.Video.Media.IS_PENDING, 1)
         }
         val uri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
