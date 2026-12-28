@@ -175,9 +175,15 @@ class MainActivity : AppCompatActivity() {
         val output = File(cacheDir, "compilation.mp4")
         if (output.exists()) output.delete()
         val items = media.map { selected ->
-            val builder = EditedMediaItem.Builder(MediaItem.fromUri(selected.uri))
-            if (selected.isImage) builder.setImageDurationMs(3_000L)
-            builder.build()
+            val mediaItem = if (selected.isImage) {
+                MediaItem.Builder()
+                    .setUri(selected.uri)
+                    .setImageDurationMs(3_000L)
+                    .build()
+            } else {
+                MediaItem.fromUri(selected.uri)
+            }
+            EditedMediaItem.Builder(mediaItem).build()
         }
         val sequence = EditedMediaItemSequence.Builder(items).build()
         val composition = Composition.Builder(sequence).build()
