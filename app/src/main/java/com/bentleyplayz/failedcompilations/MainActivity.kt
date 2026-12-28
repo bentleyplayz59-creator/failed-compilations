@@ -345,7 +345,7 @@ class MainActivity : AppCompatActivity() {
         outputPrefix: String,
         soundtrackUri: Uri? = null
     ) {
-        val videoSequence = EditedMediaItemSequence.withAudioAndVideoFrom(items)
+        val videoSequence = EditedMediaItemSequence.Builder(items).build()
         val composition = if (soundtrackUri != null) {
             // Add a separate looping audio-only sequence over the visual timeline.
             val musicItem = EditedMediaItem.Builder(MediaItem.fromUri(soundtrackUri))
@@ -355,11 +355,15 @@ class MainActivity : AppCompatActivity() {
                 .buildUpon()
                 .setIsLooping(true)
                 .build()
-            Composition.Builder(videoSequence, musicSequence).build()
+            Composition.Builder(videoSequence, musicSequence)
+                .experimentalSetForceAudioTrack(true)
+                .build()
         } else {
             // Images have no audio track. Force a silent audio track so a later
             // video with audio can follow an image in the same sequence.
-            Composition.Builder(videoSequence).build()
+            Composition.Builder(videoSequence)
+                .experimentalSetForceAudioTrack(true)
+                .build()
         }
         val listener = object : Transformer.Listener {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
