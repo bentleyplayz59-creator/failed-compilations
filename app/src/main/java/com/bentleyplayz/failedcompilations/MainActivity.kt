@@ -345,7 +345,10 @@ class MainActivity : AppCompatActivity() {
         outputPrefix: String,
         soundtrackUri: Uri? = null
     ) {
-        val videoSequence = EditedMediaItemSequence.Builder(items).build()
+        // Explicitly declare the media tracks on each sequence. This is the
+        // supported Media3 API and avoids relying on the deprecated composition
+        // force-audio flag when a photo is followed by a video.
+        val videoSequence = EditedMediaItemSequence.withAudioAndVideoFrom(items)
         val composition = if (soundtrackUri != null) {
             // Add a separate looping audio-only sequence over the visual timeline.
             val musicItem = EditedMediaItem.Builder(MediaItem.fromUri(soundtrackUri))
@@ -355,15 +358,9 @@ class MainActivity : AppCompatActivity() {
                 .buildUpon()
                 .setIsLooping(true)
                 .build()
-            Composition.Builder(videoSequence, musicSequence)
-                .experimentalSetForceAudioTrack(true)
-                .build()
+            Composition.Builder(listOf(videoSequence, musicSequence)).build()
         } else {
-            // Images have no audio track. Force a silent audio track so a later
-            // video with audio can follow an image in the same sequence.
-            Composition.Builder(videoSequence)
-                .experimentalSetForceAudioTrack(true)
-                .build()
+            Composition.Builder(listOf(videoSequence)).build()
         }
         val listener = object : Transformer.Listener {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
