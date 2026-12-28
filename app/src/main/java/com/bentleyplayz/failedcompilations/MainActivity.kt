@@ -47,6 +47,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var mediaList: TextView
     private lateinit var compileButton: Button
     private lateinit var muteButton: Button
+    private lateinit var musicButton: Button
+    private lateinit var musicStatus: TextView
+    private var selectedMusicUri: Uri? = null
     private var transformer: Transformer? = null
     private val progressHolder = ProgressHolder()
     private val progressHandler = Handler(Looper.getMainLooper())
@@ -75,6 +78,17 @@ class MainActivity : AppCompatActivity() {
             }
             refreshList()
             status.text = "${media.size} media items selected. Images are shown for 3 seconds each."
+        }
+    }
+
+    private val musicPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+            selectedMusicUri = uri
+            val label = uri.lastPathSegment?.substringAfterLast('/') ?: "Selected audio"
+            musicStatus.text = "Background music: $label"
+            musicButton.text = "Change background music"
+            status.text = "Music selected. It will loop to cover the full compilation."
         }
     }
 
@@ -115,6 +129,24 @@ class MainActivity : AppCompatActivity() {
         muteButton = Button(this).apply {
             text = "Mute audio in a video"
             setOnClickListener { mutePicker.launch(arrayOf("video/*")) }
+        }
+        musicButton = Button(this).apply {
+            text = "Add background music"
+            setOnClickListener { musicPicker.launch(arrayOf("audio/*")) }
+        }
+        musicStatus = TextView(this).apply {
+            text = "No background music selected."
+            textSize = 13f
+            setTextColor(0xFFCCC5D8.toInt())
+            setPadding(0, 4, 0, 8)
+        }
+        val removeMusicButton = Button(this).apply {
+            text = "Remove background music"
+            setOnClickListener {
+                selectedMusicUri = null
+                musicStatus.text = "No background music selected."
+                musicButton.text = "Add background music"
+            }
         }
         mediaList = TextView(this).apply {
             textSize = 14f
@@ -162,6 +194,9 @@ class MainActivity : AppCompatActivity() {
             addView(subtitle)
             addView(selectButton)
             addView(muteButton)
+            addView(musicButton)
+            addView(musicStatus)
+            addView(removeMusicButton)
             addView(mediaList)
             addView(upButton)
             addView(downButton)
@@ -203,6 +238,7 @@ class MainActivity : AppCompatActivity() {
         muteButton.isEnabled = false
         status.text = "Preparing photos and videos…"
         val selectedMedia = media.toList()
+        val soundtrack = selectedMusicUri
         val output = File(cacheDir, "compilation.mp4")
         if (output.exists()) output.delete()
 
@@ -225,7 +261,7 @@ class MainActivity : AppCompatActivity() {
                         .setFrameRate(30)
                         .build()
                 }
-                progressHandler.post { startTransformer(items, output, "Compilation_") }
+                progressHandler.post { startTransformer(items, output, "Compilation_", soundtrack) }
             } catch (e: Exception) {
                 progressHandler.post {
                     status.text = "Could not prepare media: ${e.message ?: e.javaClass.simpleName}"
@@ -303,13 +339,32 @@ class MainActivity : AppCompatActivity() {
         return output
     }
 
-    private fun startTransformer(items: List<EditedMediaItem>, output: File, outputPrefix: String) {
-        val sequence = EditedMediaItemSequence.Builder(items).build()
-        val composition = Composition.Builder(sequence)
+    private fun startTransformer(
+        items: List<EditedMediaItem>,
+        output: File,
+        outputPrefix: String,
+        soundtrackUri: Uri? = null
+    ) {
+        val videoSequence = EditedMediaItemSequence.Builder(items).build()
+        val composition = if (soundtrackUri != null) {
+            // Add a separate looping audio-only sequence over the visual timeline.
+            val musicItem = EditedMediaItem.Builder(MediaItem.fromUri(soundtrackUri))
+                .setRemoveVideo(true)
+                .build()
+            val musicSequence = EditedMediaItemSequence.withAudioFrom(listOf(musicItem))
+                .buildUpon()
+                .setIsLooping(true)
+                .build()
+            Composition.Builder(videoSequence, musicSequence)
+                .experimentalSetForceAudioTrack(true)
+                .build()
+        } else {
             // Images have no audio track. Force a silent audio track so a later
             // video with audio can follow an image in the same sequence.
-            .experimentalSetForceAudioTrack(true)
-            .build()
+            Composition.Builder(videoSequence)
+                .experimentalSetForceAudioTrack(true)
+                .build()
+        }
         val listener = object : Transformer.Listener {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                 progressHandler.removeCallbacks(progressTask)
