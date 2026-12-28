@@ -14,8 +14,6 @@ import android.os.Looper
 import android.provider.MediaStore
 import android.view.ViewGroup
 import android.widget.Button
-import android.widget.ArrayAdapter
-import android.widget.Spinner
 import android.widget.LinearLayout
 import android.widget.ImageView
 import android.widget.ScrollView
@@ -51,8 +49,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var muteButton: Button
     private lateinit var musicButton: Button
     private lateinit var musicStatus: TextView
-    private lateinit var musicStyleSpinner: Spinner
-    private var generatedMusicFile: File? = null
+    private var selectedMusicUri: Uri? = null
     private var transformer: Transformer? = null
     private val progressHolder = ProgressHolder()
     private val progressHandler = Handler(Looper.getMainLooper())
@@ -84,6 +81,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val musicPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+            selectedMusicUri = uri
+            val label = uri.lastPathSegment?.substringAfterLast('/') ?: "Selected audio"
+            musicStatus.text = "MP3 soundtrack: $label"
+            musicButton.text = "Change MP3 music"
+            status.text = "MP3 selected. It will loop to cover the full video."
+        }
+    }
+
     private val mutePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
@@ -109,7 +117,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 8, 0, 6)
         }
         val subtitle = TextView(this).apply {
-            text = "Create a video from one clip or combine multiple photos and videos. Generate original music offline and export one MP4."
+            text = "Create a video from one clip or combine multiple photos and videos. Add your own MP3 soundtrack and export one MP4."
             textSize = 14f
             setTextColor(0xFFCCC5D8.toInt())
             setPadding(0, 0, 0, 18)
@@ -122,30 +130,22 @@ class MainActivity : AppCompatActivity() {
             text = "Mute audio in a video"
             setOnClickListener { mutePicker.launch(arrayOf("video/*")) }
         }
-        musicStyleSpinner = Spinner(this).apply {
-            adapter = ArrayAdapter(
-                this@MainActivity,
-                android.R.layout.simple_spinner_dropdown_item,
-                listOf("Electronic", "Cinematic", "Chill", "Upbeat", "Ambient")
-            ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
-        }
         musicButton = Button(this).apply {
-            text = "Generate original music"
-            setOnClickListener { generateOriginalMusic() }
+            text = "Add MP3 music"
+            setOnClickListener { musicPicker.launch(arrayOf("audio/*")) }
         }
         musicStatus = TextView(this).apply {
-            text = "No generated soundtrack yet. Choose a style and generate one."
+            text = "No MP3 soundtrack selected."
             textSize = 13f
             setTextColor(0xFFCCC5D8.toInt())
             setPadding(0, 4, 0, 8)
         }
         val removeMusicButton = Button(this).apply {
-            text = "Remove generated music"
+            text = "Remove MP3 music"
             setOnClickListener {
-                generatedMusicFile?.delete()
-                generatedMusicFile = null
-                musicStatus.text = "No generated soundtrack. Compilations will use video audio only."
-                musicButton.text = "Generate original music"
+                selectedMusicUri = null
+                musicStatus.text = "No MP3 soundtrack selected."
+                musicButton.text = "Add MP3 music"
             }
         }
         mediaList = TextView(this).apply {
@@ -194,7 +194,6 @@ class MainActivity : AppCompatActivity() {
             addView(subtitle)
             addView(selectButton)
             addView(muteButton)
-            addView(musicStyleSpinner)
             addView(musicButton)
             addView(musicStatus)
             addView(removeMusicButton)
@@ -209,36 +208,6 @@ class MainActivity : AppCompatActivity() {
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
         refreshList()
-    }
-
-    private fun generateOriginalMusic() {
-        val style = musicStyleSpinner.selectedItem?.toString() ?: "Electronic"
-        musicButton.isEnabled = false
-        musicStyleSpinner.isEnabled = false
-        status.text = "Composing an original $style soundtrack on this phone…"
-        musicStatus.text = "Generating music locally. No AI or internet is used."
-        Thread {
-            try {
-                val output = File(cacheDir, "generated_soundtrack.wav")
-                if (output.exists()) output.delete()
-                ProceduralMusicGenerator.generate(output, style)
-                progressHandler.post {
-                    generatedMusicFile = output
-                    musicStatus.text = "Original $style soundtrack ready. It will loop to cover the compilation."
-                    musicButton.text = "Regenerate soundtrack"
-                    musicButton.isEnabled = true
-                    musicStyleSpinner.isEnabled = true
-                    status.text = "Original music generated on this device. Select one or more items, then create your video."
-                }
-            } catch (e: Exception) {
-                progressHandler.post {
-                    musicStatus.text = "Music generation failed: ${e.message ?: e.javaClass.simpleName}"
-                    musicButton.isEnabled = true
-                    musicStyleSpinner.isEnabled = true
-                    status.text = "Could not generate soundtrack."
-                }
-            }
-        }.start()
     }
 
     private fun refreshList() {
@@ -269,7 +238,7 @@ class MainActivity : AppCompatActivity() {
         muteButton.isEnabled = false
         status.text = "Preparing photos and videos…"
         val selectedMedia = media.toList()
-        val soundtrack = generatedMusicFile?.takeIf { it.exists() }?.let { Uri.fromFile(it) }
+        val soundtrack = selectedMusicUri
         val output = File(cacheDir, "compilation.mp4")
         if (output.exists()) output.delete()
 
@@ -403,7 +372,7 @@ class MainActivity : AppCompatActivity() {
                 try {
                     val name = saveToMovies(output, outputPrefix)
                     status.text = "Finished. Saved to Movies/Compilations/$name"
-                    Toast.makeText(this@MainActivity, "Video saved.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, "Compilation saved.", Toast.LENGTH_LONG).show()
                 } catch (e: Exception) {
                     status.text = "Export finished, but saving failed: ${e.message}"
                 } finally {
