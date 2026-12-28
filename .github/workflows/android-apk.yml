@@ -23,9 +23,6 @@ jobs:
     name: Build debug APK
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      ANDROID_HOME: ${{ runner.temp }}/android-sdk
-      ANDROID_SDK_ROOT: ${{ runner.temp }}/android-sdk
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -63,10 +60,9 @@ jobs:
       - name: Print focused build diagnostics
         if: failure()
         run: |
-          echo "===== FIRST RELEVANT BUILD ERRORS ====="
+          echo "===== BUILD ERROR SUMMARY ====="
           if [ -f build.log ]; then
-            grep -n -E '(^e: | error:|What went wrong:|Execution failed for task|Could not resolve|Could not find|Compilation error|FAILURE:)' build.log | tail -n 120 || true
-            echo "===== LAST 250 BUILD LOG LINES ====="
+            grep -n -E 'error:|What went wrong:|Execution failed for task|Could not resolve|Could not find|Compilation error|FAILURE:' build.log | tail -n 120 || true
             tail -n 250 build.log
           else
             echo "build.log was not created"
