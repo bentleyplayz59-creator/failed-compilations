@@ -60,9 +60,9 @@ class MainActivity : AppCompatActivity() {
         override fun run() {
             val activeTransformer = transformer ?: return
             status.text = if (activeTransformer.getProgress(progressHolder) == Transformer.PROGRESS_STATE_AVAILABLE) {
-                "Creating compilation… ${progressHolder.progress}% complete. Keep the app open."
+                "Creating video… ${progressHolder.progress}% complete. Keep the app open."
             } else {
-                "Creating compilation… preparing media. Keep the app open."
+                "Creating video… preparing media. Keep the app open."
             }
             progressHandler.postDelayed(this, 500)
         }
@@ -109,7 +109,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 8, 0, 6)
         }
         val subtitle = TextView(this).apply {
-            text = "Combine videos and photos, compose original music offline, and export one MP4. Everything is processed on this device."
+            text = "Create a video from one clip or combine multiple photos and videos. Generate original music offline and export one MP4."
             textSize = 14f
             setTextColor(0xFFCCC5D8.toInt())
             setPadding(0, 0, 0, 18)
@@ -169,7 +169,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         compileButton = Button(this).apply {
-            text = "Create compilation"
+            text = "Create video / compilation"
             setOnClickListener { startCompilation() }
         }
         status = TextView(this).apply {
@@ -228,7 +228,7 @@ class MainActivity : AppCompatActivity() {
                     musicButton.text = "Regenerate soundtrack"
                     musicButton.isEnabled = true
                     musicStyleSpinner.isEnabled = true
-                    status.text = "Original music generated on this device. Create your compilation when ready."
+                    status.text = "Original music generated on this device. Select one or more items, then create your video."
                 }
             } catch (e: Exception) {
                 progressHandler.post {
@@ -261,8 +261,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startCompilation() {
-        if (media.size < 2) {
-            Toast.makeText(this, "Select at least two photos or videos.", Toast.LENGTH_SHORT).show()
+        if (media.isEmpty()) {
+            Toast.makeText(this, "Select at least one photo or video.", Toast.LENGTH_SHORT).show()
             return
         }
         compileButton.isEnabled = false
@@ -403,7 +403,7 @@ class MainActivity : AppCompatActivity() {
                 try {
                     val name = saveToMovies(output, outputPrefix)
                     status.text = "Finished. Saved to Movies/Compilations/$name"
-                    Toast.makeText(this@MainActivity, "Compilation saved.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, "Video saved.", Toast.LENGTH_LONG).show()
                 } catch (e: Exception) {
                     status.text = "Export finished, but saving failed: ${e.message}"
                 } finally {
