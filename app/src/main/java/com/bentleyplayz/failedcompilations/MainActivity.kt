@@ -1,9 +1,13 @@
 package com.bentleyplayz.failedcompilations
 
 import android.content.ContentValues
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
@@ -11,6 +15,7 @@ import android.provider.MediaStore
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ImageView
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -29,6 +34,7 @@ import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -130,7 +136,17 @@ class MainActivity : AppCompatActivity() {
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(title)
+            val header = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                val logo = ImageView(this@MainActivity).apply {
+                    setImageResource(R.drawable.ic_app_logo)
+                    contentDescription = "Compilations logo"
+                }
+                addView(logo, LinearLayout.LayoutParams(64, 64))
+                addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            }
+            addView(header)
             addView(subtitle)
             addView(selectButton)
             addView(mediaList)
@@ -171,20 +187,89 @@ class MainActivity : AppCompatActivity() {
             return
         }
         compileButton.isEnabled = false
-        status.text = "Preparing ${media.size} media items…"
+        status.text = "Preparing photos and videos…"
+        val selectedMedia = media.toList()
         val output = File(cacheDir, "compilation.mp4")
         if (output.exists()) output.delete()
-        val items = media.map { selected ->
-            val mediaItem = if (selected.isImage) {
-                MediaItem.Builder()
-                    .setUri(selected.uri)
-                    .setImageDurationMs(3_000L)
-                    .build()
-            } else {
-                MediaItem.fromUri(selected.uri)
+
+        // Decode and normalize photos away from the UI thread. This also avoids
+        // format-specific image asset-loader failures for HEIF/AVIF and provider URIs.
+        Thread {
+            try {
+                val items = selectedMedia.mapIndexed { index, selected ->
+                    val mediaItem = if (selected.isImage) {
+                        val normalizedImage = prepareImageForExport(selected.uri, index)
+                        MediaItem.Builder()
+                            .setUri(Uri.fromFile(normalizedImage))
+                            .setImageDurationMs(3_000L)
+                            .build()
+                    } else {
+                        MediaItem.fromUri(selected.uri)
+                    }
+                    // A 30 fps ceiling reduces unnecessary frame encoding on high-FPS clips.
+                    EditedMediaItem.Builder(mediaItem)
+                        .setFrameRate(30)
+                        .build()
+                }
+                progressHandler.post { startTransformer(items, output) }
+            } catch (e: Exception) {
+                progressHandler.post {
+                    status.text = "Could not prepare media: ${e.message ?: e.javaClass.simpleName}"
+                    compileButton.isEnabled = true
+                }
             }
-            EditedMediaItem.Builder(mediaItem).build()
+        }.start()
+    }
+
+    private fun prepareImageForExport(uri: Uri, index: Int): File {
+        val bitmap = if (Build.VERSION.SDK_INT >= 28) {
+            val source = ImageDecoder.createSource(contentResolver, uri)
+            ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                val maxDimension = 1920
+                val scale = minOf(
+                    1f,
+                    maxDimension.toFloat() / info.size.width,
+                    maxDimension.toFloat() / info.size.height
+                )
+                decoder.setTargetSize(
+                    (info.size.width * scale).toInt().coerceAtLeast(1),
+                    (info.size.height * scale).toInt().coerceAtLeast(1)
+                )
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+        } else {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, bounds)
+            }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                throw IllegalArgumentException("The selected photo could not be decoded.")
+            }
+            var sampleSize = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / sampleSize > 1920) {
+                sampleSize *= 2
+            }
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, options)
+            } ?: throw IllegalArgumentException("The selected photo could not be opened.")
+        } ?: throw IllegalArgumentException("The selected photo could not be decoded.")
+
+        val output = File(cacheDir, "compilation_photo_${index}.jpg")
+        FileOutputStream(output).use { stream ->
+            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 88, stream)) {
+                bitmap.recycle()
+                throw IllegalStateException("Could not convert a selected photo.")
+            }
         }
+        bitmap.recycle()
+        return output
+    }
+
+    private fun startTransformer(items: List<EditedMediaItem>, output: File) {
         val sequence = EditedMediaItemSequence.Builder(items).build()
         val composition = Composition.Builder(sequence).build()
         val listener = object : Transformer.Listener {
@@ -204,14 +289,26 @@ class MainActivity : AppCompatActivity() {
 
             override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
                 progressHandler.removeCallbacks(progressTask)
-                status.text = "Export failed: ${exportException.message ?: "Unsupported media format"}"
+                val details = generateSequence<Throwable>(exportException) { it.cause }
+                    .mapNotNull { it.message }
+                    .distinct()
+                    .joinToString(" → ")
+                    .ifBlank { exportException.javaClass.simpleName }
+                status.text = "Export failed: $details"
+                Toast.makeText(this@MainActivity, "Export failed. Check the message on screen.", Toast.LENGTH_LONG).show()
                 compileButton.isEnabled = true
                 transformer = null
             }
         }
-        transformer = Transformer.Builder(this).addListener(listener).build()
-        transformer?.start(composition, output.absolutePath)
-        progressHandler.post(progressTask)
+        try {
+            transformer = Transformer.Builder(this).addListener(listener).build()
+            transformer?.start(composition, output.absolutePath)
+            progressHandler.post(progressTask)
+        } catch (e: Exception) {
+            status.text = "Could not start export: ${e.message ?: e.javaClass.simpleName}"
+            compileButton.isEnabled = true
+            transformer = null
+        }
     }
 
     private fun saveToMovies(file: File): String {
