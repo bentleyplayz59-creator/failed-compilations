@@ -345,11 +345,9 @@ class MainActivity : AppCompatActivity() {
         outputPrefix: String,
         soundtrackUri: Uri? = null
     ) {
-        // Explicitly declare the media tracks on each sequence. This is the
-        // supported Media3 API and avoids relying on the deprecated composition
-        // force-audio flag when a photo is followed by a video.
-        // Media3 1.5.1 uses explicit track-type sets on sequence builders.
-        // This keeps an audio track present even when a photo has no source audio.
+        // Explicit track types keep the audio stream available when a photo
+        // appears before a video, while allowing the soundtrack to mix separately.
+        // The track-type Builder API requires Media3 1.9.0 or newer.
         val videoSequence = EditedMediaItemSequence.Builder(
             setOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO)
         )
