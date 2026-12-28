@@ -2,6 +2,9 @@ plugins {
     id 'com.android.application'
     id 'org.jetbrains.kotlin.android'
 }
+def stableKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+def stableKeystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+
 android {
     namespace 'com.bentleyplayz.failedcompilations'
     compileSdk 35
@@ -9,12 +12,27 @@ android {
         applicationId 'com.bentleyplayz.failedcompilations'
         minSdk 23
         targetSdk 35
-        versionCode 8
-        versionName '1.4.3'
+        versionCode 9
+        versionName '1.4.4'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+    }
+    signingConfigs {
+        stable {
+            storeFile file(stableKeystorePath ?: "compilations-signing.jks")
+            storePassword stableKeystorePassword ?: ""
+            keyAlias "compilations"
+            keyPassword stableKeystorePassword ?: ""
+        }
+    }
+    buildTypes {
+        debug {
+            if (stableKeystorePath != null && stableKeystorePassword != null) {
+                signingConfig signingConfigs.stable
+            }
+        }
     }
     kotlinOptions { jvmTarget = '17' }
 }

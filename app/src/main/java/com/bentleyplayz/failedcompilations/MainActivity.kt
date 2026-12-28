@@ -348,14 +348,20 @@ class MainActivity : AppCompatActivity() {
         // Explicitly declare the media tracks on each sequence. This is the
         // supported Media3 API and avoids relying on the deprecated composition
         // force-audio flag when a photo is followed by a video.
-        val videoSequence = EditedMediaItemSequence.withAudioAndVideoFrom(items)
+        // Media3 1.5.1 uses explicit track-type sets on sequence builders.
+        // This keeps an audio track present even when a photo has no source audio.
+        val videoSequence = EditedMediaItemSequence.Builder(
+            setOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO)
+        )
+            .addItems(items)
+            .build()
         val composition = if (soundtrackUri != null) {
-            // Add a separate looping audio-only sequence over the visual timeline.
+            // Mix a looping audio-only sequence over the complete visual timeline.
             val musicItem = EditedMediaItem.Builder(MediaItem.fromUri(soundtrackUri))
                 .setRemoveVideo(true)
                 .build()
-            val musicSequence = EditedMediaItemSequence.withAudioFrom(listOf(musicItem))
-                .buildUpon()
+            val musicSequence = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
+                .addItems(listOf(musicItem))
                 .setIsLooping(true)
                 .build()
             Composition.Builder(listOf(videoSequence, musicSequence)).build()
